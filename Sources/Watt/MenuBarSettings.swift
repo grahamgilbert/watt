@@ -99,6 +99,7 @@ struct PreferencesView:View {
                 Picker("Energy tile summary",selection:$popupLayout.energySummary) {
                     ForEach(PopupLayoutSettings.energySummaryOptions,id:\.self) {Text($0).tag($0)}
                 }.accessibilityIdentifier("popup.layout.energy-summary")
+                Toggle("Show Keep Awake controls", isOn: $popupLayout.showKeepAwakeControls)
             }
             if let energyCollector {
                 Section("Energy Impact") {EnergyCollectorControls(collector:energyCollector,interval:monitor.interval)}

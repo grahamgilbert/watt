@@ -149,7 +149,10 @@ struct LiveView:View {
     @ObservedObject var keepAwake: KeepAwake
     @State private var dashboardScrollTarget:String?
     private var popupWidth:CGFloat {min(max(380,layout.contentWidth()+44),max(380,(NSScreen.main?.visibleFrame.width ?? 1440)-40))}
-    private var maximumDashboardHeight:CGFloat {max(160,(NSScreen.main?.visibleFrame.height ?? 900)-300)}
+    private var maximumDashboardHeight: CGFloat {
+        let reservedHeight: CGFloat = layout.showKeepAwakeControls ? 300 : 240
+        return max(160, (NSScreen.main?.visibleFrame.height ?? 900) - reservedHeight)
+    }
     var body:some View {
         VStack(spacing:0) {
             if let item=detail.item {
@@ -181,17 +184,19 @@ struct LiveView:View {
             } else {Text("Measuring the first complete interval…").foregroundStyle(.secondary)}
             if let error=monitor.error {Text(error).font(.caption).foregroundStyle(.orange)}
             Divider()
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Keep Awake").font(.system(size: 12, weight: .medium))
-                Picker("Keep Awake", selection: Binding(get: { keepAwake.mode }, set: keepAwake.setMode)) {
-                    ForEach(KeepAwake.Mode.allCases, id: \.self) { mode in
-                        Text(mode.rawValue).tag(mode)
+            if layout.showKeepAwakeControls {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Keep Awake").font(.system(size: 12, weight: .medium))
+                    Picker("Keep Awake", selection: Binding(get: { keepAwake.mode }, set: keepAwake.setMode)) {
+                        ForEach(KeepAwake.Mode.allCases, id: \.self) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
                     }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                if let error = keepAwake.error {
-                    Text(error).font(.caption).foregroundStyle(.orange)
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    if let error = keepAwake.error {
+                        Text(error).font(.caption).foregroundStyle(.orange)
+                    }
                 }
             }
             VStack(spacing:12) {

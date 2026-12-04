@@ -3,6 +3,19 @@ import WattEnergyProtocol
 @testable import Watt
 
 final class PopupLayoutTests:XCTestCase {
+    func testKeepAwakeControlsDefaultToVisibleAndSaveChanges() async {
+        await MainActor.run {
+            Self.withSettings { layout, defaults in
+                XCTAssertTrue(layout.showKeepAwakeControls)
+                layout.showKeepAwakeControls = false
+                let restored = PopupLayoutSettings(defaults: defaults)
+                XCTAssertFalse(restored.showKeepAwakeControls)
+                restored.showKeepAwakeControls = true
+                XCTAssertTrue(PopupLayoutSettings(defaults: defaults).showKeepAwakeControls)
+            }
+        }
+    }
+
     func testNewInstallUsesSixConsolidatedSquaresWithDedicatedTilesAvailable() async {
         await MainActor.run {
             Self.withSettings {layout,_ in

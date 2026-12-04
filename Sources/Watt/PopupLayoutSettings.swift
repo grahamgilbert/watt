@@ -71,8 +71,12 @@ struct PopupLayoutRow:Identifiable,Equatable {
     static let legacyStorageKey="popup.layout.v1"
     static let energySummaryKey="popup.energy-summary.v1"
     static let energySummaryOptions=["CPU power","Energy Impact"]
+    private static let keepAwakeControlsKey = "popup.showKeepAwakeControls"
     private let defaults:UserDefaults
     @Published private(set) var entries:[PopupLayoutEntry]
+    @Published var showKeepAwakeControls: Bool {
+        didSet { defaults.set(showKeepAwakeControls, forKey: Self.keepAwakeControlsKey) }
+    }
     @Published var energySummary:String {
         didSet {
             guard Self.energySummaryOptions.contains(energySummary) else {
@@ -101,6 +105,7 @@ struct PopupLayoutRow:Identifiable,Equatable {
         if let suppliedDefaults {defaults=suppliedDefaults}
         else if Bundle.main.bundleIdentifier == MenuBarSettings.preferencesDomain {defaults = .standard}
         else {defaults=UserDefaults(suiteName:MenuBarSettings.preferencesDomain)!}
+        showKeepAwakeControls = defaults.object(forKey: Self.keepAwakeControlsKey) as? Bool ?? true
         let summary=defaults.string(forKey:Self.energySummaryKey) ?? "CPU power"
         energySummary=Self.energySummaryOptions.contains(summary) ? summary : "CPU power"
         let currentData=defaults.data(forKey:Self.storageKey)
