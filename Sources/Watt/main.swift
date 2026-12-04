@@ -7,8 +7,22 @@ import CoreText
 @MainActor final class Ribbon:NSView {
     var frames:[Frame]=[] {didSet{needsDisplay=true}}
     var settings:MenuBarSettings?
-    var action:(()->Void)?
-    override func mouseDown(with event:NSEvent) {action?()}
+    var keepAwakeMode: KeepAwake.Mode = .off { didSet { needsDisplay = true } }
+    var indicatorWidth: CGFloat { keepAwakeMode == .off ? 0 : 16 }
+
+    var statusDescription: String {
+        var parts = ["Watt"]
+        if keepAwakeMode != .off {
+            parts.append("Keep Awake: \(keepAwakeMode.rawValue)")
+        }
+        if let frame = frames.last {
+            parts.append("CPU \(Int(frame.cpu))% · Memory \(bytes(frame.memory)) · ↓ \(bytes(UInt64(frame.download)))/s ↑ \(bytes(UInt64(frame.upload)))/s")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    // The status button handles the entire click, including the indicator.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
     private func fraction(_ f:Frame,_ metric:String)->Double? {
         switch metric {
         case "Memory":return min(1,Double(f.memory)/Double(ProcessInfo.processInfo.physicalMemory))
@@ -32,7 +46,8 @@ import CoreText
         let accent=(settings.color ? NSColor.systemMint : foreground).usingColorSpace(.deviceRGB) ?? foreground
         let showNetwork=settings.network && settings.layout == "Ribbon"
         let networkWidth=showNetwork ? (settings.networkNumbers ? 27.0 : 13.0) : 0
-        let metricWidth=max(10,bounds.width-4-networkWidth-(showNetwork ? 1 : 0))
+        let readingsWidth = bounds.width - indicatorWidth
+        let metricWidth=max(10,readingsWidth-4-networkWidth-(showNetwork ? 1 : 0))
         func label(_ string:String,in rect:NSRect,alignment:NSTextAlignment = .center) {
             var size:CGFloat=8.5
             func line(_ size:CGFloat)->CTLine {
@@ -57,7 +72,7 @@ import CoreText
             NSRect(x:rect.minX,y:rect.minY,width:max(1,rect.width*min(1,value)),height:rect.height).fill()
         }
         for (base,metric) in [(12.0,settings.primary),(1.0,settings.secondary)] {
-            var row=NSRect(x:2,y:base,width:settings.layout == "Numeric" ? bounds.width-4 : metricWidth,height:11)
+            var row=NSRect(x:2,y:base,width:settings.layout == "Numeric" ? readingsWidth-4 : metricWidth,height:11)
             let prefix=metric == "CPU" ? "C" : metric == "Memory" ? "M" : ""
             let rowColor=settings.color && metric == "Memory" ? (NSColor.systemPurple.usingColorSpace(.deviceRGB) ?? accent) : accent
             if settings.layout == "Numeric" {label((metric == "CPU" ? "CPU " : metric == "Memory" ? "MEM " : "")+number(metric),in:row,alignment:.left);continue}
@@ -90,7 +105,7 @@ import CoreText
             else if frames.last.flatMap({fraction($0,metric)}) == nil {label("—",in:row)}
         }
         if showNetwork {
-            let x=bounds.width-networkWidth-1
+            let x=readingsWidth-networkWidth-1
             if settings.networkNumbers {
                 for (base,rate,arrow) in [(12.0,frames.last?.download,"↓"),(1.0,frames.last?.upload,"↑")] {
                     let row=NSRect(x:x,y:base,width:networkWidth,height:11)
@@ -103,6 +118,23 @@ import CoreText
                 }
             }
         }
+        drawKeepAwakeIndicator(at: readingsWidth, color: foreground)
+    }
+
+    private func drawKeepAwakeIndicator(at x: CGFloat, color: NSColor) {
+        let symbol: String
+        switch keepAwakeMode {
+        case .off: return
+        case .system: symbol = "bolt.fill"
+        case .display: symbol = "sun.max.fill"
+        }
+        let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+            .applying(.init(paletteColors: [color]))
+        guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(configuration) else { return }
+        let origin = NSPoint(x: x + (indicatorWidth - image.size.width) / 2,
+                             y: bounds.midY - image.size.height / 2)
+        image.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
     }
 }
 
@@ -114,9 +146,10 @@ struct LiveView:View {
     var openDetail:((PopupExplorerContext)->Void)? = nil
     var close:(()->Void)? = nil
     @ObservedObject var detail=PopupDetailSession()
+    @ObservedObject var keepAwake: KeepAwake
     @State private var dashboardScrollTarget:String?
     private var popupWidth:CGFloat {min(max(380,layout.contentWidth()+44),max(380,(NSScreen.main?.visibleFrame.width ?? 1440)-40))}
-    private var maximumDashboardHeight:CGFloat {max(160,(NSScreen.main?.visibleFrame.height ?? 900)-240)}
+    private var maximumDashboardHeight:CGFloat {max(160,(NSScreen.main?.visibleFrame.height ?? 900)-300)}
     var body:some View {
         VStack(spacing:0) {
             if let item=detail.item {
@@ -148,6 +181,19 @@ struct LiveView:View {
             } else {Text("Measuring the first complete interval…").foregroundStyle(.secondary)}
             if let error=monitor.error {Text(error).font(.caption).foregroundStyle(.orange)}
             Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Keep Awake").font(.system(size: 12, weight: .medium))
+                Picker("Keep Awake", selection: Binding(get: { keepAwake.mode }, set: keepAwake.setMode)) {
+                    ForEach(KeepAwake.Mode.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                if let error = keepAwake.error {
+                    Text(error).font(.caption).foregroundStyle(.orange)
+                }
+            }
             VStack(spacing:12) {
                 Button(action:open) {
                     HStack(spacing:8) {
@@ -174,6 +220,8 @@ struct LiveView:View {
     let popupLayout:PopupLayoutSettings
     private let explorerControls=ProcessExplorerControls()
     let popupSession=PopupDetailSession()
+    private let keepAwake = KeepAwake()
+    private var keepAwakeSubscription: AnyCancellable?
     private let layoutPresenter=PopupLayoutEditorPresenter()
     lazy var updater=AppUpdater()
     let energyCollector=EnergyImpactCollector()
@@ -205,19 +253,28 @@ struct LiveView:View {
         item=NSStatusBar.system.statusItem(withLength:menuSettings.width)
         item.button?.setAccessibilityLabel("Watt")
         item.button?.target=self;item.button?.action=#selector(statusPressed(_:))
+        item.button?.sendAction(on: .leftMouseUp)
         let ribbon=Ribbon(frame:NSRect(x:0,y:0,width:menuSettings.width,height:24));self.ribbon=ribbon;ribbon.settings=menuSettings;item.button?.addSubview(ribbon)
-        appearanceSubscription=menuSettings.objectWillChange.sink { [weak self] in DispatchQueue.main.async {guard let self else{return};self.item.length=self.menuSettings.width;self.ribbon?.frame.size.width=self.menuSettings.width;self.ribbon?.needsDisplay=true} }
-        ribbon.action={ [weak self] in self?.toggle() }
-        subscription=monitor.$liveFrame.sink { [weak ribbon] frame in
+        appearanceSubscription = menuSettings.objectWillChange.sink { [weak self] in
+            DispatchQueue.main.async { self?.resizeStatusItem() }
+        }
+        keepAwakeSubscription = keepAwake.$mode.removeDuplicates().sink { [weak self, weak ribbon] mode in
+            guard let self, let ribbon else { return }
+            ribbon.keepAwakeMode = mode
+            self.resizeStatusItem()
+            self.updateStatusDescription()
+        }
+        subscription=monitor.$liveFrame.sink { [weak self, weak ribbon] frame in
             guard let ribbon,let frame else {return}
             var gauge=frame;gauge.processes=[];gauge.energyImpact=nil;gauge.processNetwork=nil
             ribbon.frames=Array((ribbon.frames+[gauge]).suffix(36))
-            ribbon.toolTip="CPU \(Int(frame.cpu))% · Memory \(bytes(frame.memory)) · ↓ \(bytes(UInt64(frame.download)))/s ↑ \(bytes(UInt64(frame.upload)))/s · Click to inspect"
-            ribbon.setAccessibilityLabel(ribbon.toolTip)
+            self?.updateStatusDescription()
         }
         installDismissalMonitors()
         popover.delegate=self
-        popover.behavior = .transient
+        // Keep outside-click dismissal in the event monitors so AppKit doesn't
+        // close the popover before the status button can toggle it.
+        popover.behavior = .applicationDefined
         _ = updater
         loginItems.applyDefaultIfNeeded()
         energyIntervalSubscription=monitor.$interval.removeDuplicates().sink { [weak self] interval in
@@ -233,9 +290,34 @@ struct LiveView:View {
         publishWindowState()
         // Launch as a menu bar recorder. Build expensive views only while shown.
     }
+
+    private func resizeStatusItem() {
+        guard let ribbon else { return }
+        let width = menuSettings.width + ribbon.indicatorWidth
+        item.length = width
+        ribbon.frame.size.width = width
+        ribbon.needsDisplay = true
+    }
+
+    private func updateStatusDescription() {
+        guard let ribbon else { return }
+        let description = ribbon.statusDescription
+        item.button?.toolTip = "\(description) · Click to inspect"
+        item.button?.setAccessibilityLabel(description)
+    }
+
     private func showLiveContent() {
         popupSession.reset()
-        let controller=NSHostingController(rootView:LiveView(monitor:monitor,open:{[weak self] in self?.showExplorer()},configure:{[weak self] in self?.showPreferences()},layout:popupLayout,openDetail:{[weak self] context in self?.showExplorer(context:context)},close:{[weak self] in self?.popover.performClose(nil)},detail:popupSession))
+        let controller = NSHostingController(rootView: LiveView(
+            monitor: monitor,
+            open: { [weak self] in self?.showExplorer() },
+            configure: { [weak self] in self?.showPreferences() },
+            layout: popupLayout,
+            openDetail: { [weak self] context in self?.showExplorer(context: context) },
+            close: { [weak self] in self?.popover.performClose(nil) },
+            detail: popupSession,
+            keepAwake: keepAwake
+        ))
         controller.sizingOptions = [.preferredContentSize]
         popover.contentViewController=controller
     }
@@ -272,18 +354,21 @@ struct LiveView:View {
                 guard event.keyCode==53,self.popover.isShown,
                       let popupWindow=self.popover.contentViewController?.view.window,
                       event.window === popupWindow || event.window == nil && popupWindow.isKeyWindow else {return event}
-                // AppKit otherwise handles Escape before SwiftUI's exit action
-                // and closes the whole transient popover on the first press.
+                // Unwind a detail view before closing the popup.
                 if self.popupSession.item != nil {self.popupSession.reset()}
                 else {self.popover.performClose(nil)}
                 return nil
             }
-            let isStatus=event.window === self.item.button?.window
-            let isPopover=event.window === self.popover.contentViewController?.view.window
-            let isExplorer=event.window === self.window
-            if event.window == nil {self.dismissSurfaces()}
-            else if isExplorer && self.popover.isShown {self.popover.performClose(nil)}
-            else if isPopover && !isStatus {self.hideExplorer()}
+            guard let eventWindow = event.window else {
+                self.dismissSurfaces()
+                return event
+            }
+            if eventWindow === self.item.button?.window { return event }
+            if eventWindow === self.popover.contentViewController?.view.window {
+                self.hideExplorer()
+            } else if self.popover.isShown {
+                self.popover.performClose(nil)
+            }
             return event
         }
     }
@@ -294,6 +379,7 @@ struct LiveView:View {
     }
     func applicationDidResignActive(_ notification:Notification) {dismissSurfaces()}
     func applicationWillTerminate(_ notification:Notification) {
+        keepAwake.setMode(.off)
         monitor.stopRecording()
         energyCollector.stop()
         for observer in energySleepObservers {NSWorkspace.shared.notificationCenter.removeObserver(observer)}

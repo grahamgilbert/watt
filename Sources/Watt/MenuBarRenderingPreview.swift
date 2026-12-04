@@ -75,7 +75,7 @@ import WattEnergyProtocol
     // Keep the new score tile in the fixture's visible viewport; user layouts are untouched.
     layout.place(.energyImpact,atVisibleIndex:4)
     NSAppearance(named:.darkAqua)!.performAsCurrentDrawingAppearance {
-        let content=LiveView(monitor:model,open:{},configure:{},layout:layout).environment(\.colorScheme,.dark).background(Color(red:0.17,green:0.16,blue:0.18))
+        let content=LiveView(monitor:model,open:{},configure:{},layout:layout,keepAwake:KeepAwake()).environment(\.colorScheme,.dark).background(Color(red:0.17,green:0.16,blue:0.18))
         do {try renderHostedView(content,size:NSSize(width:380,height:940),to:path)}
         catch {fputs("Popup preview failed: \(error)\n",stderr);exit(1)}
     }
