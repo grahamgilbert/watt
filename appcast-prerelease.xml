@@ -5,6 +5,16 @@
     <link>https://github.com/grahamgilbert/watt</link>
     <description>Watt updates</description>
     <item>
+      <title>Watt 0.1.11</title>
+      <pubDate>Thu, 10 Dec 2026 23:51:51 +0000</pubDate>
+      <sparkle:version>19</sparkle:version>
+      <sparkle:shortVersionString>0.1.11</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <link>https://github.com/grahamgilbert/watt/releases/tag/v0.1.11</link>
+      <sparkle:releaseNotesLink sparkle:edSignature="dew7djEbn3+3tWzxcEp3j7fdHuL3nDQ6u6dUg2UdS2mF2jcUo/zFFXjmXesxl+mF/aQ7ybSnSRQaOcZ9p3IxDQ==" sparkle:length="584">https://github.com/grahamgilbert/watt/releases/download/v0.1.11/release-notes-0.1.11.html</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/grahamgilbert/watt/releases/download/v0.1.11/Watt-0.1.11.dmg" length="6378585" type="application/octet-stream" sparkle:edSignature="0P8RZ/ghllXomXRNTr79urL9QbmibKCtPJ2pd96+o6rFerr72A1dNf35UkNaLGsU4Y1fOlL+iBy1ULNK+rGAAQ==" />
+    </item>
+    <item>
       <title>Watt 0.1.10</title>
       <pubDate>Thu, 10 Dec 2026 22:21:22 +0000</pubDate>
       <sparkle:version>18</sparkle:version>
@@ -116,6 +126,6 @@
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 3EVbdezLqBX0aQ4pwePIUCVNJirOHEtM8LAT9467K27GHTVbq8bIWrOufyqy6vRZ4IEpaszra/AdFWLTwpfgBA==
-length: 10391
+edSignature: 18jTIAkw54Np0ZlXTMJEZBmmxc9DPI/cRxJpM45MPVRakDL9RF3pJo4KR/xrWszotZ3nuPjsaHFYJxDz+/PLAg==
+length: 11315
 -->
