@@ -3,6 +3,7 @@ import Combine
 
 enum PopupItemID:String,CaseIterable,Codable,Identifiable {
     case cpu,memory,network,diskActivity,energy,batteryFlow,download,upload,cpuProcesses,processCPUPower,applicationCPUPower,energyImpact,diskRead,diskWrite,memoryDetail
+    case fanSpeed,thermals
     var id:String {rawValue}
     var title:String {
         switch self {
@@ -21,6 +22,8 @@ enum PopupItemID:String,CaseIterable,Codable,Identifiable {
         case .diskRead:return "Process disk reads"
         case .diskWrite:return "Process disk writes"
         case .memoryDetail:return "Memory details"
+        case .fanSpeed:return "Fan speed"
+        case .thermals:return "Thermals"
         }
     }
     var detail:String {
@@ -40,6 +43,8 @@ enum PopupItemID:String,CaseIterable,Codable,Identifiable {
         case .diskRead:return "Observed process reads, not total disk I/O"
         case .diskWrite:return "Observed process writes, not total disk I/O"
         case .memoryDetail:return "Compressed memory and swap history"
+        case .fanSpeed:return "Actual fan speeds in RPM"
+        case .thermals:return "CPU temperature and macOS thermal pressure"
         }
     }
     // Dedicated tiles remain available, but the default dashboard uses one tile per category.
@@ -50,7 +55,7 @@ enum PopupItemID:String,CaseIterable,Codable,Identifiable {
         case .network,.download,.upload:return .network
         case .diskActivity,.diskRead,.diskWrite:return .diskActivity
         case .energy,.processCPUPower,.applicationCPUPower,.energyImpact:return .energy
-        case .batteryFlow:return .batteryFlow
+        case .batteryFlow,.fanSpeed,.thermals:return self
         }
     }
 }
@@ -96,7 +101,7 @@ struct PopupLayoutRow:Identifiable,Equatable {
     private struct StoredLayout:Codable {var version:Int;var entries:[StoredEntry];var columnCount:Int?}
     static var defaultEntries:[PopupLayoutEntry] {
         let visible:Set<PopupItemID>=[.cpu,.memory,.network,.diskActivity,.energy,.batteryFlow]
-        let order:[PopupItemID]=[.cpu,.memory,.network,.diskActivity,.energy,.batteryFlow,.download,.upload,.cpuProcesses,.processCPUPower,.applicationCPUPower,.energyImpact,.diskRead,.diskWrite,.memoryDetail]
+        let order:[PopupItemID]=[.cpu,.memory,.network,.diskActivity,.energy,.batteryFlow,.download,.upload,.cpuProcesses,.processCPUPower,.applicationCPUPower,.energyImpact,.diskRead,.diskWrite,.memoryDetail,.fanSpeed,.thermals]
         return order.map {PopupLayoutEntry(id:$0,visible:visible.contains($0),span:.square)}
     }
     private static let legacyDefaultOrder:[PopupItemID]=[.cpu,.memory,.download,.upload,.batteryFlow,.processCPUPower,.energyImpact,.cpuProcesses,.diskRead,.diskWrite,.memoryDetail,.applicationCPUPower]

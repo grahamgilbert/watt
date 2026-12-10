@@ -134,7 +134,8 @@ enum PopupLayoutPreview {
             let process=ProcessRow(pid:120,parent:1,start:1,name:"Build process",cpu:145+wave*30,memory:512*1024*1024,growth:nil,read:2*1024*1024,written:512*1024,energyNanojoules:2_000_000_000)
             let time=now.addingTimeInterval(Double(index)*5)
             let energy=EnergyImpactSample(startedAt:time.addingTimeInterval(-1),endedAt:time,tasks:[EnergyImpactTask(pid:process.pid,name:process.name,energyImpact:3+wave,energyImpactPerSecond:3+wave,processStartMicroseconds:process.start)])
-            return Frame(time:time,cpu:42+wave*18,memory:UInt64(Double(ProcessInfo.processInfo.physicalMemory)*(0.55+wave*0.025)),compressed:2*1024*1024*1024,swap:512*1024*1024,download:450_000+wave*280_000,upload:90_000+wave*50_000,processes:[process],denied:0,power:PowerReading(volts:12.1,amps:-0.8-wave*0.2,externalPower:false,sampledAt:now),segment:"example",elapsed:5,energyImpact:energy)
+            let hardware=HardwareReading(fanRPM:[1450+wave*180,1400+wave*160],cpuCelsius:56+wave*7,thermalPressure:.nominal)
+            return Frame(time:time,cpu:42+wave*18,memory:UInt64(Double(ProcessInfo.processInfo.physicalMemory)*(0.55+wave*0.025)),compressed:2*1024*1024*1024,swap:512*1024*1024,download:450_000+wave*280_000,upload:90_000+wave*50_000,processes:[process],denied:0,power:PowerReading(volts:12.1,amps:-0.8-wave*0.2,externalPower:false,sampledAt:now),segment:"example",elapsed:5,energyImpact:energy,hardware:hardware)
         }
     }
 }

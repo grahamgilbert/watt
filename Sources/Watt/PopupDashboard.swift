@@ -123,6 +123,15 @@ struct PopupDashboard:View {
                 .help("Observed process read and write counter deltas divided by the actual sample interval. These are partial process totals, not disk-device throughput.")
         case .energy:
             energySummaryTile
+        case .fanSpeed:
+            let rpm=frame.hardware?.fastestFanRPM
+            metricTile(title:"FAN SPEED",text:rpm.map {String(format:"%.0f",$0)} ?? "—",unit:rpm == nil ? "" : "RPM",
+                       caption:frame.hardware?.fanCaption ?? "Sensor unavailable",color:.cyan,ceiling:nil,value:{$0.hardware?.fastestFanRPM})
+        case .thermals:
+            let temperature=frame.hardware?.cpuCelsius
+            let pressure=frame.hardware?.thermalPressure?.label
+            metricTile(title:"CPU TEMPERATURE",text:temperature.map {String(format:"%.0f",$0)} ?? "—",unit:temperature == nil ? "" : "°C",
+                       caption:pressure.map {"Thermal pressure: \($0)"} ?? "Thermal pressure unavailable",color:.orange,ceiling:nil,value:{$0.hardware?.cpuCelsius})
         case .download:
             metricTile(title:"↓ DOWNLOAD",text:compactNetworkRate(frame.download),unit:"/s",caption:"Shared network scale",color:.cyan,ceiling:networkCeiling,value:{$0.download})
         case .upload:
@@ -223,6 +232,13 @@ struct PopupDashboard:View {
         case .diskActivity:return "Process reads \(popupRateValue(popupDiskRate(frame,read:true)).description), writes \(popupRateValue(popupDiskRate(frame,read:false)).description)"
         case .energy:return popupCPUPower(frame).map {String(format:"%.1f estimated CPU watts",$0)} ?? "CPU power unavailable"
         case .batteryFlow:return frame.power?.hasUsableCurrent == true ? "\(batteryText) watts, \(batteryCaption)" : "Battery flow unavailable"
+        case .fanSpeed:
+            let caption=frame.hardware?.fanCaption ?? "Sensor unavailable"
+            return frame.hardware?.fastestFanRPM.map {String(format:"%.0f RPM, %@",$0,caption)} ?? caption
+        case .thermals:
+            let temperature=frame.hardware?.cpuCelsius.map {String(format:"%.0f degrees Celsius",$0)} ?? "Temperature unavailable"
+            let pressure=frame.hardware?.thermalPressure?.label ?? "unavailable"
+            return "\(temperature), thermal pressure \(pressure)"
         default:return "Open metric details"
         }
     }

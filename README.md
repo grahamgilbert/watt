@@ -42,7 +42,7 @@ Sleep/wake, restarts, delayed polling, clock discontinuities and write failures 
 
 The live cache keeps at most 120 complete frames and 50,000 process rows, always retaining the newest inventory. Startup restores at most 36 frames within an 8 MiB encoded budget; older detail remains in SQLite and is loaded explicitly through history. Historical queries are bounded to 1,500 frames and 96 MiB of payload. Oversized requests ask for a narrower window instead of silently dropping samples. Totals use complete known intervals and exclude gaps. Earlier records without elapsed metadata can show gauges/peaks but cannot supply reliable CPU time or interval totals. There are no rollups or recovery of expired/unrecorded detail.
 
-Still to implement: hardware temperature/component-power collectors, live validation of privileged energy collection, pressure accounting, incident/build markers and baseline comparison, long-term rollups, exact coalition attribution, export, more accessibility work and measured width parity. iStat and security settings are untouched.
+Still to implement: component-power collectors, live validation of privileged energy collection, memory pressure accounting, incident/build markers and baseline comparison, long-term rollups, exact coalition attribution, export, more accessibility work and measured width parity. iStat and security settings are untouched.
 
 ## Validation
 
@@ -63,6 +63,8 @@ The [popup refinement preview](docs/design/watt-popup-dashboard.png) is rendered
 CI and signed/notarized releases are documented in [RELEASING.md](docs/RELEASING.md).
 
 Popup layout: Preferences opens a separate layout editor. Metric tiles occupy a configurable two-to-six-column square grid. Drag disabled tiles from Available into the popup preview, reorder them there, or drag them back to hide. A tile can optionally span the full width. Order, visibility, and widths persist. More tiles scroll within the popup; the footer remains reachable.
+
+Add **Fan speed** and **Thermals** from the popup layout editor. Fan speed shows the fastest reported fan in RPM, with individual speeds in the detail view. Thermals shows the highest available CPU sensor temperature in °C and the thermal pressure reported by macOS. Both tiles show recent recorded history. Sensor availability depends on the Mac model. A stopped fan shows 0 RPM, and unavailable readings show a dash.
 
 Per-process CPU energy: supported ARM Macs expose cumulative nanojoules through `proc_pid_rusage(RUSAGE_INFO_V6)`. Watt stores interval deltas, derives estimated watts from measured elapsed time, and records joules over covered historical intervals. Missing/protected/unsupported readings use a dash; a measured zero remains zero. This CPU-only estimate is not Activity Monitor's Energy Impact score, GPU energy, or whole-system power. Kernel semantics: [Apple Recount](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/recount.h).
 

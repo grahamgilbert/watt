@@ -13,3 +13,8 @@ uint64_t watt_cpu_time_nanoseconds(uint64_t ticks, uint32_t numerator, uint32_t 
 int watt_process_path(int32_t pid, char *buffer, int capacity);
 
 uint64_t watt_process_start_time(int32_t pid);
+
+uint32_t watt_smc_open(void);
+void watt_smc_close(uint32_t connection);
+int watt_smc_read_numeric(uint32_t connection, const char *key, double *value);
+int watt_smc_decode_numeric(uint32_t type, const uint8_t *bytes, uint32_t size, double *value);

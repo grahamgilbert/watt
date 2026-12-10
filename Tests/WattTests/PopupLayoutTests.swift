@@ -24,6 +24,8 @@ final class PopupLayoutTests:XCTestCase {
                 XCTAssertEqual(layout.contentHeight(),504)
                 XCTAssertTrue(layout.visibleEntries.allSatisfy {$0.span == .square})
                 XCTAssertTrue(layout.availableEntries.contains {$0.id == .energyImpact})
+                XCTAssertTrue(layout.availableEntries.contains {$0.id == .fanSpeed})
+                XCTAssertTrue(layout.availableEntries.contains {$0.id == .thermals})
                 XCTAssertTrue(layout.availableEntries.contains {$0.id == .download})
             }
         }

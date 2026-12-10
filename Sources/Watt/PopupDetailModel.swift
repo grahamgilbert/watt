@@ -2,7 +2,7 @@ import Foundation
 import WattEnergyProtocol
 
 enum PopupDetailDestination:String,CaseIterable {
-    case cpu,memory,network,disk,energy,battery
+    case cpu,memory,network,disk,energy,battery,fanSpeed,thermals
     init(item:PopupItemID) {
         switch item.rawValue {
         case "memory","memoryDetail":self = .memory
@@ -10,6 +10,8 @@ enum PopupDetailDestination:String,CaseIterable {
         case "diskActivity","diskRead","diskWrite":self = .disk
         case "energy","processCPUPower","applicationCPUPower","energyImpact":self = .energy
         case "batteryFlow":self = .battery
+        case "fanSpeed":self = .fanSpeed
+        case "thermals":self = .thermals
         default:self = .cpu
         }
     }
@@ -21,6 +23,8 @@ enum PopupDetailDestination:String,CaseIterable {
         case .disk:return "Process disk activity"
         case .energy:return "Energy"
         case .battery:return "Battery"
+        case .fanSpeed:return "Fan speed"
+        case .thermals:return "Thermals"
         }
     }
     func initialMode(item:PopupItemID)->String {
@@ -34,7 +38,7 @@ enum PopupDetailDestination:String,CaseIterable {
     }
     func explorerSort(mode:String)->String {
         switch self {
-        case .cpu:return "CPU"
+        case .cpu,.fanSpeed,.thermals:return "CPU"
         case .memory:return mode == "Growth" ? "Memory growth" : "Memory"
         case .network:return mode == "Upload" ? "Network sent" : "Network received"
         case .disk:return mode == "Writes" ? "Disk write" : "Disk read"
@@ -42,6 +46,7 @@ enum PopupDetailDestination:String,CaseIterable {
         case .battery:return "CPU energy"
         }
     }
+    var isHardwareSensor:Bool {self == .fanSpeed || self == .thermals}
 }
 
 struct PopupExplorerContext {
@@ -219,8 +224,22 @@ struct PopupDetailData {
                           .init(title:"Current",value:usable ? decimal(power!.amps,places:3)+" A" : "—")]
             result.columns=["CPU-power context","CPU W","CPU %"]
             result.coverage="CPU watts do not allocate battery discharge to processes"
+        case .fanSpeed:
+            let speed=frame.hardware?.fastestFanRPM
+            result.readouts=[.init(title:"Fan speed",value:speed.map {decimal($0,places:0)} ?? "—",
+                                   unit:speed == nil ? "" : "RPM",context:frame.hardware?.fanCaption ?? "Sensor unavailable")]
+            if let fans=frame.hardware?.fanRPM,fans.count>1 {
+                result.facts=fans.enumerated().map {index,speed in
+                    .init(title:"Fan \(index+1)",value:speed.map {decimal($0,places:0)+" RPM"} ?? "Unavailable")
+                }
+            }
+        case .thermals:
+            let temperature=frame.hardware?.cpuCelsius
+            result.readouts=[.init(title:"CPU temperature",value:temperature.map {decimal($0,places:1)} ?? "—",
+                                   unit:temperature == nil ? "" : "°C",context:temperature == nil ? "Sensor unavailable" : "Highest available CPU reading"),
+                             .init(title:"Thermal pressure",value:frame.hardware?.thermalPressure?.label ?? "—",unit:"",context:"Reported by macOS")]
         }
-        if result.rows.isEmpty,result.emptyTitle.isEmpty {
+        if !family.isHardwareSensor,result.rows.isEmpty,result.emptyTitle.isEmpty {
             result.emptyTitle="No measured process values"
             result.emptyDetail="Restricted or missing counters remain unavailable."
         }
@@ -232,6 +251,7 @@ struct PopupDetailData {
     }
 
     private static func rows(frame:Frame,family:PopupDetailDestination,mode:String,scope:String)->[PopupDetailRow] {
+        if family.isHardwareSensor {return []}
         if family == .network {return networkRows(frame:frame,mode:mode,scope:scope)}
         if (family == .cpu || family == .energy && mode != "Energy Impact") && scope == "Applications" {
             return AppPowerGrouping.snapshot(frame).map {group in
@@ -323,7 +343,7 @@ struct PopupDetailData {
         case .energy,.battery:
             primary=process.cpuPowerWatts(elapsed:frame.elapsed);text=primary.map {decimal($0,places:2)} ?? "—"
             secondary=process.cpu.map {decimal($0,places:1)} ?? "—"
-        case .network:
+        case .network,.fanSpeed,.thermals:
             primary=nil;text="—";secondary="—"
         }
         return PopupDetailRow(id:process.id,name:process.name,process:process,primary:primary,primaryText:text,secondaryText:secondary)
@@ -343,6 +363,8 @@ struct PopupDetailData {
             chartTitle=mode == "Energy Impact" ? (selectedName ?? "Leading process")+" · unitless process score" : (selectedName ?? "Observed process subtotal")+" · CPU power estimate"
             chartUnit=mode == "Energy Impact" ? "impact" : "W"
         case .battery:series=["Battery flow"];chartTitle="Battery flow · positive charging / negative discharging";chartUnit="W";signedChart=true
+        case .fanSpeed:series=["Fan speed"];chartTitle="Fastest reported fan";chartUnit="RPM"
+        case .thermals:series=["CPU temperature"];chartTitle="Highest available CPU reading";chartUnit="°C"
         }
         let leadingImpactID=selected?.process?.id ?? (family == .energy && mode == "Energy Impact" ? frames.last.map {Self.rows(frame:$0,family:.energy,mode:mode,scope:"Processes").first?.id} ?? nil : nil)
         var run=0
@@ -380,6 +402,8 @@ struct PopupDetailData {
                     values=[leadingImpactID.flatMap {id in frame.processes.first {$0.id==id}}.flatMap {Self.impact(process:$0,frame:frame)}]
                 } else {values=[Self.sum(matching.compactMap {$0.cpuPowerWatts(elapsed:frame.elapsed)})]}
             case .battery:values=[frame.power.flatMap {$0.hasUsableCurrent ? $0.watts : nil}]
+            case .fanSpeed:values=[frame.hardware?.fastestFanRPM]
+            case .thermals:values=[frame.hardware?.cpuCelsius]
             }
             for (index,value) in values.enumerated() {
                 guard let value,value.isFinite else {run+=1;continue}

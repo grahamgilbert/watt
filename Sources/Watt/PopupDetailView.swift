@@ -34,6 +34,8 @@ struct PopupDetailView:View {
         case .disk:return [.blue,.purple]
         case .energy:return [activeMode == "Energy Impact" ? .orange : .pink,.purple]
         case .battery:return [.yellow,.mint]
+        case .fanSpeed:return [.cyan]
+        case .thermals:return [.orange,.secondary]
         }
     }
     private struct RefreshKey:Hashable {
@@ -66,17 +68,19 @@ struct PopupDetailView:View {
                     if !data.coverage.isEmpty {Text(data.coverage).font(.system(size:10)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
                 }.padding(.horizontal,22).padding(.vertical,18)
             }.scrollIndicators(.automatic)
-            Divider()
-            Button {openExplorer()} label:{
-                HStack(spacing:8) {
-                    Image(systemName:"chart.xyaxis.line").foregroundStyle(.secondary)
-                    Text("Open in Process Explorer").fontWeight(.medium)
-                    Spacer()
-                    Image(systemName:"arrow.up.right").foregroundStyle(.secondary)
-                }.font(.system(size:12)).padding(.horizontal,12).padding(.vertical,11)
-                    .background(.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:8))
-            }.buttonStyle(.plain).padding(.horizontal,22).padding(.vertical,14)
-                .accessibilityIdentifier("popup.detail.explorer")
+            if !destination.isHardwareSensor {
+                Divider()
+                Button {openExplorer()} label:{
+                    HStack(spacing:8) {
+                        Image(systemName:"chart.xyaxis.line").foregroundStyle(.secondary)
+                        Text("Open in Process Explorer").fontWeight(.medium)
+                        Spacer()
+                        Image(systemName:"arrow.up.right").foregroundStyle(.secondary)
+                    }.font(.system(size:12)).padding(.horizontal,12).padding(.vertical,11)
+                        .background(.primary.opacity(0.055),in:RoundedRectangle(cornerRadius:8))
+                }.buttonStyle(.plain).padding(.horizontal,22).padding(.vertical,14)
+                    .accessibilityIdentifier("popup.detail.explorer")
+            }
         }.frame(height:contentHeight)
             .task(id:refreshKey) {
                 let key=refreshKey
@@ -134,7 +138,7 @@ struct PopupDetailView:View {
         case .network:return ["Download","Upload"]
         case .disk:return ["Reads","Writes"]
         case .energy:return ["CPU power","Energy Impact"]
-        case .battery:return []
+        case .battery,.fanSpeed,.thermals:return []
         }
     }
     private var supportsGrouping:Bool {destination == .cpu || destination == .network || destination == .energy && activeMode != "Energy Impact"}
@@ -319,6 +323,7 @@ struct PopupDetailView:View {
         case "bytes/s":return PopupDetailData.fullRate(max(0,value))
         case "%":return String(format:"%.0f%%",value)
         case "W":return String(format:"%.1f W",value)
+        case "RPM","°C":return String(format:"%.0f %@",value,data.chartUnit)
         default:return String(format:"%.0f",value)
         }
     }

@@ -35,6 +35,7 @@ struct Frame: Codable, Identifiable {
     var energyImpact: EnergyImpactSample? = nil
     // Independent passive network captures have their own identity and interval.
     var processNetwork:ProcessNetworkSample? = nil
+    var hardware: HardwareReading? = nil
     var id: Date { time }
 }
 func delta(_ value: UInt64, _ previous: UInt64) -> UInt64? { value >= previous ? value - previous : nil }
@@ -55,6 +56,7 @@ final class Collector {
     private var lastSystem:TimeInterval?
     private let applicationResolver=ProcessApplicationResolver()
     private let processNetworkCollector=ProcessNetworkCollector()
+    private let hardwareSensors=HardwareSensorCollector()
     private var processNetworkEnabled=true
     private var baselineStartedAt=Date()
     private let privilegedSample:()->ProcessTelemetrySample?
@@ -105,14 +107,14 @@ final class Collector {
         guard baseline else { return nil }
         let energyImpact=EnergyImpactCache.shared.latest(maxAge:15,now:sampledAt).flatMap { $0.startedAt>=baselineStartedAt ? $0 : nil }
         return Frame(time:sampledAt,cpu:cpu,memory:system.memory,compressed:system.compressed,swap:system.swap,
-                     download:rx,upload:tx,processes:rows,denied:denied,power:PowerReading.read(),elapsed:elapsed,memoryAccounting:"app-wired-compressed",processCPUAccounting:"mach-timebase-to-nanoseconds",energyImpact:energyImpact,processNetwork:network)
+                     download:rx,upload:tx,processes:rows,denied:denied,power:PowerReading.read(),elapsed:elapsed,memoryAccounting:"app-wired-compressed",processCPUAccounting:"mach-timebase-to-nanoseconds",energyImpact:energyImpact,processNetwork:network,hardware:hardwareSensors.sample())
     }
     func setProcessNetworkEnabled(_ value:Bool) {
         guard value != processNetworkEnabled else {return}
         processNetworkEnabled=value;processNetworkCollector.reset()
     }
-    func stop() {processNetworkCollector.stop()}
-    func reset() {previous=nil;processes=[:];processSource=nil;last=nil;lastSystem=nil;baselineStartedAt=Date();processNetworkCollector.reset()}
+    func stop() {processNetworkCollector.stop();hardwareSensors.reset()}
+    func reset() {previous=nil;processes=[:];processSource=nil;last=nil;lastSystem=nil;baselineStartedAt=Date();processNetworkCollector.reset();hardwareSensors.reset()}
 }
 
 @MainActor final class Monitor: ObservableObject {
