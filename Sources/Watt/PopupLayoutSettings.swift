@@ -44,7 +44,7 @@ enum PopupItemID:String,CaseIterable,Codable,Identifiable {
         case .diskWrite:return "Observed process writes, not total disk I/O"
         case .memoryDetail:return "Compressed memory and swap history"
         case .fanSpeed:return "Actual fan speeds in RPM"
-        case .thermals:return "CPU temperature and macOS thermal pressure"
+        case .thermals:return "Discovered temperature sensors and macOS thermal pressure"
         }
     }
     // Dedicated tiles remain available, but the default dashboard uses one tile per category.

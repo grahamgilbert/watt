@@ -119,6 +119,7 @@ struct PopupDetailData {
     var sampleTime:Date?
     var readouts:[PopupDetailReadout] = []
     var facts:[PopupDetailFact] = []
+    var temperatureSensors:[TemperatureSensor] = []
     var rows:[PopupDetailRow] = []
     var columns:[String] = []
     var points:[PopupDetailChartPoint] = []
@@ -142,6 +143,17 @@ struct PopupDetailData {
         let current=selectedTime.flatMap {HistoryAnalysis.snapshot(at:$0,frames:frames,gaps:gaps)} ?? (selectedTime == nil ? liveFrame : nil)
         var result=Self()
         result.range=frames.first.flatMap {first in frames.last.map {DateInterval(start:first.time,end:max(first.time,$0.time))}}
+        if family == .thermals {
+            let temperatures=current?.hardware?.temperatures ?? [:]
+            var ids=Set(temperatures.keys)
+            if let latest=liveFrame?.hardware?.temperatures {ids.formUnion(latest.keys)}
+            for frame in frames {
+                if let recorded=frame.hardware?.temperatures {ids.formUnion(recorded.keys)}
+            }
+            result.temperatureSensors=ids.map {TemperatureSensor(id:$0,celsius:temperatures[$0])}.sorted {
+                ($0.group,$0.name,$0.id)<($1.group,$1.name,$1.id)
+            }
+        }
         guard let frame=current else {
             result.emptyTitle=selectedTime == nil ? "Waiting for a complete sample" : "No sample at this time"
             result.emptyDetail=selectedTime.flatMap {time in gaps.first {$0.contains(time)}?.reason} ?? "Missing readings are not treated as zero."
@@ -234,9 +246,10 @@ struct PopupDetailData {
                 }
             }
         case .thermals:
-            let temperature=frame.hardware?.cpuCelsius
-            result.readouts=[.init(title:"CPU temperature",value:temperature.map {decimal($0,places:1)} ?? "—",
-                                   unit:temperature == nil ? "" : "°C",context:temperature == nil ? "Sensor unavailable" : "Highest available CPU reading"),
+            let sensor=mode == "CPU" ? nil : TemperatureSensor(id:mode,celsius:frame.hardware?.temperatures?[mode])
+            let temperature=sensor == nil ? frame.hardware?.cpuCelsius : sensor?.celsius
+            result.readouts=[.init(title:sensor?.name ?? "CPU temperature",value:temperature.map {decimal($0,places:1)} ?? "—",
+                                   unit:temperature == nil ? "" : "°C",context:sensor?.group ?? "Highest available CPU reading"),
                              .init(title:"Thermal pressure",value:frame.hardware?.thermalPressure?.label ?? "—",unit:"",context:"Reported by macOS")]
         }
         if !family.isHardwareSensor,result.rows.isEmpty,result.emptyTitle.isEmpty {
@@ -364,7 +377,11 @@ struct PopupDetailData {
             chartUnit=mode == "Energy Impact" ? "impact" : "W"
         case .battery:series=["Battery flow"];chartTitle="Battery flow · positive charging / negative discharging";chartUnit="W";signedChart=true
         case .fanSpeed:series=["Fan speed"];chartTitle="Fastest reported fan";chartUnit="RPM"
-        case .thermals:series=["CPU temperature"];chartTitle="Highest available CPU reading";chartUnit="°C"
+        case .thermals:
+            let sensor=mode == "CPU" ? nil : TemperatureSensor(id:mode,celsius:nil)
+            series=[sensor?.name ?? "CPU temperature"]
+            chartTitle=sensor.map {"\($0.group) · \($0.name)"} ?? "Highest available CPU reading"
+            chartUnit="°C"
         }
         let leadingImpactID=selected?.process?.id ?? (family == .energy && mode == "Energy Impact" ? frames.last.map {Self.rows(frame:$0,family:.energy,mode:mode,scope:"Processes").first?.id} ?? nil : nil)
         var run=0
@@ -403,7 +420,7 @@ struct PopupDetailData {
                 } else {values=[Self.sum(matching.compactMap {$0.cpuPowerWatts(elapsed:frame.elapsed)})]}
             case .battery:values=[frame.power.flatMap {$0.hasUsableCurrent ? $0.watts : nil}]
             case .fanSpeed:values=[frame.hardware?.fastestFanRPM]
-            case .thermals:values=[frame.hardware?.cpuCelsius]
+            case .thermals:values=[mode == "CPU" ? frame.hardware?.cpuCelsius : frame.hardware?.temperatures?[mode]]
             }
             for (index,value) in values.enumerated() {
                 guard let value,value.isFinite else {run+=1;continue}

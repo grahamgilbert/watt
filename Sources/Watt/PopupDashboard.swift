@@ -132,6 +132,7 @@ struct PopupDashboard:View {
             let pressure=frame.hardware?.thermalPressure?.label
             metricTile(title:"CPU TEMPERATURE",text:temperature.map {String(format:"%.0f",$0)} ?? "—",unit:temperature == nil ? "" : "°C",
                        caption:pressure.map {"Thermal pressure: \($0)"} ?? "Thermal pressure unavailable",color:.orange,ceiling:nil,value:{$0.hardware?.cpuCelsius})
+                .help("Open Thermals to browse all discovered temperature sensors and their recorded history.")
         case .download:
             metricTile(title:"↓ DOWNLOAD",text:compactNetworkRate(frame.download),unit:"/s",caption:"Shared network scale",color:.cyan,ceiling:networkCeiling,value:{$0.download})
         case .upload:

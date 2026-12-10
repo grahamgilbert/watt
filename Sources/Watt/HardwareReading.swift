@@ -22,6 +22,7 @@ struct HardwareReading: Codable {
     var fanRPM: [Double?]?
     var cpuCelsius: Double?
     var thermalPressure: ThermalPressure?
+    var temperatures: [String: Double]?
 
     var fastestFanRPM: Double? { fanRPM?.compactMap { $0 }.max() }
 
@@ -35,47 +36,109 @@ struct HardwareReading: Codable {
     }
 }
 
+struct TemperatureSensor: Identifiable {
+    let id: String
+    let celsius: Double?
+
+    static let hidPrefix = "HID:"
+
+    var name: String {
+        guard id.hasPrefix(Self.hidPrefix) else { return id }
+        return id.dropFirst(Self.hidPrefix.count).components(separatedBy: " · ").first ?? id
+    }
+
+    var deviceIdentifier: String? {
+        guard id.hasPrefix(Self.hidPrefix) else { return nil }
+        return id.components(separatedBy: " · ").dropFirst().joined(separator: " · ")
+    }
+
+    var group: String {
+        // Group labels are best-effort descriptions of the device's names. They
+        // don't determine which sensors are discovered or shown.
+        #if arch(arm64)
+        if id.hasPrefix("Tp") || id.hasPrefix("Te") { return "CPU" }
+        #endif
+        switch id {
+        case _ where id.hasPrefix("TCG"), _ where id.hasPrefix("TG"), _ where id.hasPrefix("Tg"),
+             _ where id.hasPrefix("HID:GPU"): return "GPU"
+        case _ where id.hasPrefix("TC"), _ where id.hasPrefix("HID:pACC"), _ where id.hasPrefix("HID:eACC"): return "CPU"
+        case _ where id.hasPrefix("TH"): return "Storage"
+        case _ where id.hasPrefix("TW"): return "Wi-Fi"
+        case _ where id.hasPrefix("TB"): return "Battery"
+        case _ where id.hasPrefix(Self.hidPrefix): return "PMU"
+        default: return "Other SMC"
+        }
+    }
+}
+
 // Accessed only on the recorder's serial queue.
 final class HardwareSensorCollector {
-    #if arch(arm64)
-    // A bounded set of die and core temperature keys observed across Apple Silicon generations.
-    private static let cpuKeys = ["TCMz", "TCMb", "Tp00", "Tp01", "Tp04", "Tp05", "Tp09", "Tp0C", "Tp0D",
-                                  "Tp0V", "Tp0Y", "Te04", "Te05", "Te09", "Te0H", "Te0S", "Tp1l", "Tp1p", "Tp1t"]
-    private static let ignoresPlaceholder = true
-    #else
-    private static let cpuKeys = ["TCAD", "TC0D", "TC0E", "TC0F", "TC0C", "TC1C", "TC2C", "TC3C", "TC4C", "TCAC", "TCBC"]
-    private static let ignoresPlaceholder = false
-    #endif
-
     private var connection: UInt32 = 0
-    private var availableCPUKeys: [String]?
+    private var smcSensors: [(id: String, key: WattSMCKey)]?
+    private var hidReader: OpaquePointer?
     private var retryAt: TimeInterval = 0
 
-    deinit { watt_smc_close(connection) }
+    deinit {
+        watt_smc_close(connection)
+        watt_hid_close_temperatures(hidReader)
+    }
 
     func reset() {
         watt_smc_close(connection)
         connection = 0
-        availableCPUKeys = nil
+        smcSensors = nil
+        watt_hid_close_temperatures(hidReader)
+        hidReader = nil
         retryAt = 0
     }
 
     func sample() -> HardwareReading {
         let process = ProcessInfo.processInfo
         let pressure = HardwareReading.ThermalPressure(process.thermalState)
-        if connection == 0, process.systemUptime >= retryAt {
-            connection = watt_smc_open()
+        if process.systemUptime >= retryAt {
+            if connection == 0 { connection = watt_smc_open() }
+            if smcSensors == nil, connection != 0 { discoverSMCSensors() }
+            if hidReader == nil { hidReader = watt_hid_open_temperatures() }
             retryAt = process.systemUptime + 60
         }
-        guard connection != 0 else { return HardwareReading(thermalPressure: pressure) }
 
-        let temperatures = (availableCPUKeys ?? Self.cpuKeys).compactMap { key in
-            numericValue(key).map { (key: key, value: $0) }
+        var temperatures: [String: Double] = [:]
+        var hottestCPU: Double?
+        func record(_ id: String, _ value: Double) {
+            let celsius = (value * 100).rounded() / 100
+            temperatures[id] = celsius
+            if TemperatureSensor(id: id, celsius: celsius).group == "CPU" {
+                hottestCPU = max(hottestCPU ?? celsius, celsius)
+            }
         }
-        if availableCPUKeys == nil, !temperatures.isEmpty { availableCPUKeys = temperatures.map(\.key) }
+        for sensor in smcSensors ?? [] {
+            var value = 0.0
+            if watt_smc_read_key_numeric(connection, sensor.key, &value) != 0,
+               Self.usableSMCTemperature(value, type: sensor.key.type) {
+                record(sensor.id, value)
+            }
+        }
+        if let hidReader, let readings = watt_hid_copy_temperatures(hidReader) as? [String: Double] {
+            for (name, value) in readings { record(TemperatureSensor.hidPrefix + name, value) }
+        }
         return HardwareReading(fanRPM: Self.readFans(numericValue),
-                               cpuCelsius: Self.hottestCPU(temperatures.map(\.value), ignoresPlaceholder: Self.ignoresPlaceholder),
-                               thermalPressure: pressure)
+                               cpuCelsius: hottestCPU, thermalPressure: pressure,
+                               temperatures: temperatures.isEmpty ? nil : temperatures)
+    }
+
+    private func discoverSMCSensors() {
+        let count = watt_smc_key_count(connection)
+        // A bad key count must never turn discovery into an unbounded driver loop.
+        guard (1...16_384).contains(count) else { return }
+        var seen = Set<String>()
+        smcSensors = (0..<count).compactMap { index in
+            var key = WattSMCKey()
+            guard watt_smc_temperature_key_at(connection, index, &key) != 0 else { return nil }
+            let bytes = [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: key.code >> $0) }
+            guard bytes.allSatisfy({ (32...126).contains($0) }) else { return nil }
+            let id = String(decoding: bytes, as: UTF8.self)
+            return seen.insert(id).inserted ? (id, key) : nil
+        }
     }
 
     private func numericValue(_ key: String) -> Double? {
@@ -92,8 +155,9 @@ final class HardwareSensorCollector {
         }
     }
 
-    static func hottestCPU(_ temperatures: [Double], ignoresPlaceholder: Bool) -> Double? {
+    static func usableSMCTemperature(_ celsius: Double, type: UInt32) -> Bool {
         // Some Apple Silicon sensors report a fixed 40 °C when their reading is unavailable.
-        temperatures.filter { (1...125).contains($0) && (!ignoresPlaceholder || $0 != 40) }.max()
+        guard celsius > 0, celsius <= 125 else { return false }
+        return type != 0x666C7420 || celsius != 40 // 'flt '
     }
 }

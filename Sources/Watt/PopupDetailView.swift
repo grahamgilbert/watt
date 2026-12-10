@@ -17,6 +17,7 @@ struct PopupDetailView:View {
     @State private var scope:String?
     @State private var selectedRowID:String?
     @State private var expandedGroups=Set<String>()
+    @State private var sensorSearch=""
     @State private var preparedData=PopupDetailData()
     @State private var preparedKey:RefreshKey?
     @State private var isPreparing=true
@@ -55,19 +56,29 @@ struct PopupDetailView:View {
         VStack(spacing:0) {
             header
             Divider()
-            ScrollView {
-                VStack(alignment:.leading,spacing:16) {
-                    controls
-                    if !data.readouts.isEmpty {readouts}
-                    metricChart
-                    if !data.facts.isEmpty {facts(data.facts)}
-                    if let error {Label(error,systemImage:"exclamationmark.triangle").font(.system(size:11)).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)}
-                    if !data.rows.isEmpty {processTable}
-                    else if !data.emptyTitle.isEmpty {emptyState}
-                    if let selection=data.selection {selectionDetail(selection)}
-                    if !data.coverage.isEmpty {Text(data.coverage).font(.system(size:10)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
-                }.padding(.horizontal,22).padding(.vertical,18)
-            }.scrollIndicators(.automatic)
+            ScrollViewReader {scroll in
+                ScrollView {
+                    VStack(alignment:.leading,spacing:16) {
+                        controls
+                        if !data.readouts.isEmpty {readouts}
+                        metricChart
+                        if destination == .thermals, !preparedData.temperatureSensors.isEmpty {
+                            temperatureList {sensor in
+                                mode=sensor.id
+                                scroll.scrollTo("popup.detail.controls",anchor:.top)
+                            }
+                        } else if destination == .thermals, !isPreparing {
+                            Text("No individual temperature readings available").font(.system(size:11)).foregroundStyle(.secondary)
+                        }
+                        if !data.facts.isEmpty {facts(data.facts)}
+                        if let error {Label(error,systemImage:"exclamationmark.triangle").font(.system(size:11)).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)}
+                        if !data.rows.isEmpty {processTable}
+                        else if !data.emptyTitle.isEmpty {emptyState}
+                        if let selection=data.selection {selectionDetail(selection)}
+                        if !data.coverage.isEmpty {Text(data.coverage).font(.system(size:10)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)}
+                    }.padding(.horizontal,22).padding(.vertical,18)
+                }.scrollIndicators(.automatic)
+            }
             if !destination.isHardwareSensor {
                 Divider()
                 Button {openExplorer()} label:{
@@ -95,7 +106,7 @@ struct PopupDetailView:View {
                 guard !Task.isCancelled,key==refreshKey else {return}
                 preparedData=result;preparedKey=key;isPreparing=false
             }
-            .onChange(of:item) {_,_ in mode=nil;scope=nil;selectedRowID=nil;expandedGroups=[]}
+            .onChange(of:item) {_,_ in mode=nil;scope=nil;selectedRowID=nil;expandedGroups=[];sensorSearch=""}
             .accessibilityElement(children:.contain)
             .accessibilityIdentifier("popup.detail.\(destination.rawValue)")
     }
@@ -150,6 +161,9 @@ struct PopupDetailView:View {
                         ForEach(modes,id:\.self) {Text($0).tag($0)}
                     }.pickerStyle(.segmented).labelsHidden()
                 } else if supportsGrouping {groupingPicker}
+                else if destination == .thermals, mode != nil {
+                    Button("CPU summary") {mode=nil}
+                }
                 Spacer(minLength:0)
                 Picker("Recent range",selection:$duration) {Text("1m").tag(60.0);Text("5m").tag(300.0);Text("15m").tag(900.0)}
                     .pickerStyle(.segmented).labelsHidden().frame(width:132)
@@ -158,7 +172,45 @@ struct PopupDetailView:View {
             if supportsGrouping && !modes.isEmpty {
                 HStack {groupingPicker;Spacer();if isLoading || isPreparing {ProgressView().controlSize(.mini)}}
             }
-        }.controlSize(.small)
+        }.controlSize(.small).id("popup.detail.controls")
+    }
+    private func temperatureList(onSelect:@escaping (TemperatureSensor)->Void)->some View {
+        let sensors=preparedData.temperatureSensors
+        let nameCounts=Dictionary(grouping:sensors,by:\.name).mapValues(\.count)
+        let query=sensorSearch.trimmingCharacters(in:.whitespacesAndNewlines)
+        let matches=query.isEmpty ? sensors : sensors.filter {
+            $0.id.localizedStandardContains(query) || $0.group.localizedStandardContains(query)
+        }
+        return VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Text("Temperature sensors").font(.system(size:12,weight:.medium))
+                Spacer()
+                Text("\(sensors.count)").font(.system(size:11)).monospacedDigit().foregroundStyle(.secondary)
+            }
+            TextField("Find a sensor",text:$sensorSearch).textFieldStyle(.roundedBorder)
+            if matches.isEmpty {
+                Text("No matching sensors").font(.system(size:11)).foregroundStyle(.secondary)
+            }
+            LazyVStack(spacing:2) {
+                ForEach(matches) {sensor in
+                    Button {onSelect(sensor)} label:{
+                        HStack(spacing:8) {
+                            Text(sensor.name).lineLimit(1)
+                            Text(sensor.group).foregroundStyle(.secondary)
+                            if (nameCounts[sensor.name] ?? 0)>1, let identifier=sensor.deviceIdentifier {
+                                Text(identifier).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(sensor.celsius.map {String(format:"%.1f °C",$0)} ?? "—").monospacedDigit()
+                        }.font(.system(size:11)).padding(.horizontal,8).padding(.vertical,6)
+                            .contentShape(Rectangle())
+                            .background(sensor.id == activeMode ? Color.accentColor.opacity(0.14) : .clear,
+                                        in:RoundedRectangle(cornerRadius:5))
+                    }.buttonStyle(.plain).help(sensor.id)
+                        .accessibilityHint("Show this sensor’s temperature history")
+                }
+            }
+        }
     }
     private var groupingPicker:some View {
         Picker("Group processes",selection:Binding(get:{effectiveScope},set:{scope=$0;selectedRowID=nil;expandedGroups=[]})) {
