@@ -8,13 +8,16 @@ import CoreText
     var frames:[Frame]=[] {didSet{needsDisplay=true}}
     var settings:MenuBarSettings?
     var keepAwakeMode: KeepAwake.Mode = .off { didSet { needsDisplay = true } }
-    var indicatorWidth: CGFloat { keepAwakeMode == .off ? 0 : 16 }
+    var helperAttention:EnergyHelperAttention? {didSet {needsDisplay=true}}
+    private var keepAwakeWidth:CGFloat {keepAwakeMode == .off ? 0 : 16}
+    var indicatorWidth: CGFloat {keepAwakeWidth + (helperAttention == nil ? 0 : 16)}
 
     var statusDescription: String {
         var parts = ["Watt"]
         if keepAwakeMode != .off {
             parts.append("Keep Awake: \(keepAwakeMode.rawValue)")
         }
+        if let helperAttention {parts.append(helperAttention.title)}
         if let frame = frames.last {
             parts.append("CPU \(Int(frame.cpu))% · Memory \(bytes(frame.memory)) · ↓ \(bytes(UInt64(frame.download)))/s ↑ \(bytes(UInt64(frame.upload)))/s")
         }
@@ -119,6 +122,10 @@ import CoreText
             }
         }
         drawKeepAwakeIndicator(at: readingsWidth, color: foreground)
+        if helperAttention != nil {
+            drawIndicator("exclamationmark.triangle.fill",at:readingsWidth+keepAwakeWidth,
+                          color:settings.color ? .systemOrange : foreground)
+        }
     }
 
     private func drawKeepAwakeIndicator(at x: CGFloat, color: NSColor) {
@@ -128,11 +135,15 @@ import CoreText
         case .system: symbol = "bolt.fill"
         case .display: symbol = "sun.max.fill"
         }
+        drawIndicator(symbol,at:x,color:color)
+    }
+
+    private func drawIndicator(_ symbol:String,at x:CGFloat,color:NSColor) {
         let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
             .applying(.init(paletteColors: [color]))
         guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) else { return }
-        let origin = NSPoint(x: x + (indicatorWidth - image.size.width) / 2,
+        let origin = NSPoint(x: x + (16 - image.size.width) / 2,
                              y: bounds.midY - image.size.height / 2)
         image.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
     }
@@ -147,11 +158,13 @@ struct LiveView:View {
     var close:(()->Void)? = nil
     @ObservedObject var detail=PopupDetailSession()
     @ObservedObject var keepAwake: KeepAwake
+    @ObservedObject var energyCollector=EnergyImpactCollector()
     @State private var dashboardScrollTarget:String?
     private var popupWidth:CGFloat {min(max(380,layout.contentWidth()+44),max(380,(NSScreen.main?.visibleFrame.width ?? 1440)-40))}
     private var maximumDashboardHeight: CGFloat {
         let reservedHeight: CGFloat = layout.showKeepAwakeControls ? 300 : 240
-        return max(160, (NSScreen.main?.visibleFrame.height ?? 900) - reservedHeight)
+        let noticeHeight:CGFloat=energyCollector.attention == nil ? 0 : 50
+        return max(160, (NSScreen.main?.visibleFrame.height ?? 900) - reservedHeight - noticeHeight)
     }
     var body:some View {
         VStack(spacing:0) {
@@ -175,6 +188,7 @@ struct LiveView:View {
     private var dashboard:some View {
         VStack(alignment:.leading,spacing:18) {
             HStack {Text("Watt").font(.title2.weight(.semibold));Spacer()}
+            if let attention=energyCollector.attention {helperNotice(attention)}
             if let f=monitor.liveFrame {
                 ScrollView([.vertical,.horizontal]) {
                     PopupDashboard(frame:f,frames:Array(monitor.frames.suffix(36)),layout:layout,onSelect:{item in
@@ -218,6 +232,23 @@ struct LiveView:View {
             }
         }.padding(22).frame(width:popupWidth)
     }
+
+    private func helperNotice(_ attention:EnergyHelperAttention)->some View {
+        HStack(spacing:8) {
+            Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+            Text(attention.title).font(.system(size:12,weight:.medium))
+                .lineLimit(2).fixedSize(horizontal:false,vertical:true)
+            Spacer(minLength:4)
+            switch attention {
+            case .approval:Button("Approve…",action:energyCollector.requestApproval)
+                .help("Open Login Items & Extensions in System Settings")
+            case .registration:Button("Register Helper…",action:energyCollector.install)
+            case .connection:Button("Retry",action:energyCollector.reconnectNow)
+            case .missing:Button("Preferences…",action:configure)
+            }
+        }.controlSize(.small)
+            .accessibilityIdentifier("popup.helper.notice")
+    }
 }
 
 @MainActor final class AppDelegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSPopoverDelegate {
@@ -234,6 +265,7 @@ struct LiveView:View {
     // Apple-signed app bundle may change the real login registration.
     private lazy var loginItems=LoginItemManager(isAvailable:LoginItemManager.isSignedApp)
     private var energyIntervalSubscription:AnyCancellable?
+    private var energyAttentionSubscription:AnyCancellable?
     private var energySleepObservers:[NSObjectProtocol]=[]
     var ribbon:Ribbon?
     var appearanceSubscription:AnyCancellable?
@@ -266,6 +298,12 @@ struct LiveView:View {
         keepAwakeSubscription = keepAwake.$mode.removeDuplicates().sink { [weak self, weak ribbon] mode in
             guard let self, let ribbon else { return }
             ribbon.keepAwakeMode = mode
+            self.resizeStatusItem()
+            self.updateStatusDescription()
+        }
+        energyAttentionSubscription=energyCollector.$attention.removeDuplicates().sink { [weak self, weak ribbon] attention in
+            guard let self,let ribbon else {return}
+            ribbon.helperAttention=attention
             self.resizeStatusItem()
             self.updateStatusDescription()
         }
@@ -313,6 +351,7 @@ struct LiveView:View {
 
     private func showLiveContent() {
         popupSession.reset()
+        energyCollector.refreshStatus()
         let controller = NSHostingController(rootView: LiveView(
             monitor: monitor,
             open: { [weak self] in self?.showExplorer() },
@@ -321,7 +360,8 @@ struct LiveView:View {
             openDetail: { [weak self] context in self?.showExplorer(context: context) },
             close: { [weak self] in self?.popover.performClose(nil) },
             detail: popupSession,
-            keepAwake: keepAwake
+            keepAwake: keepAwake,
+            energyCollector: energyCollector
         ))
         controller.sizingOptions = [.preferredContentSize]
         popover.contentViewController=controller
@@ -379,8 +419,7 @@ struct LiveView:View {
     }
     func applicationDidBecomeActive(_ notification:Notification) {
         loginItems.refreshStatus()
-        energyCollector.refreshStatus()
-        if energyCollector.isInstalled && !energyCollector.isRunning {energyCollector.start(interval:monitor.interval)}
+        energyCollector.start(interval:monitor.interval)
     }
     func applicationDidResignActive(_ notification:Notification) {dismissSurfaces()}
     func applicationWillTerminate(_ notification:Notification) {

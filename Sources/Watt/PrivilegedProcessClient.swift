@@ -15,7 +15,8 @@ final class PrivilegedProcessClient:@unchecked Sendable {
 
     func start(team:String) {
         lock.lock()
-        let old=reconnect.desiredTeam==team ? nil : connection
+        guard reconnect.desiredTeam != team else {lock.unlock();return}
+        let old=connection
         if old != nil {connection=nil;generation=UUID()}
         reconnect.start(team:team);failure=nil
         connectIfNeeded()

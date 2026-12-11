@@ -13,10 +13,16 @@ final class StatusItemTests: XCTestCase {
 
         for mode in KeepAwake.Mode.allCases {
             ribbon.keepAwakeMode = mode
-            button.frame.size.width = 52 + ribbon.indicatorWidth
-            ribbon.frame = button.bounds
-            XCTAssertTrue(host.hitTest(NSPoint(x: 12, y: 12)) === button)
-            XCTAssertTrue(host.hitTest(NSPoint(x: button.frame.maxX - 4, y: 12)) === button)
+            for attention in [nil, EnergyHelperAttention.approval] {
+                ribbon.helperAttention = attention
+                let expectedWidth:CGFloat=(mode == .off ? 0 : 16)+(attention == nil ? 0 : 16)
+                XCTAssertEqual(ribbon.indicatorWidth,expectedWidth)
+                button.frame.size.width = 52 + ribbon.indicatorWidth
+                ribbon.frame = button.bounds
+                XCTAssertTrue(host.hitTest(NSPoint(x: 12, y: 12)) === button)
+                XCTAssertTrue(host.hitTest(NSPoint(x: button.frame.maxX - 4, y: 12)) === button)
+                XCTAssertEqual(ribbon.statusDescription.contains("Watt helper needs approval"),attention != nil)
+            }
         }
     }
 }

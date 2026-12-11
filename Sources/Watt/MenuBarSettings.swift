@@ -146,8 +146,13 @@ private struct EnergyCollectorControls:View {
         VStack(alignment:.leading,spacing:10) {
             Text(collector.status).font(.caption).foregroundStyle(collector.lastError == nil ? Color.secondary : .orange)
                 .fixedSize(horizontal:false,vertical:true).accessibilityIdentifier("energy.collector.status")
+            if let error=collector.lastError,error != collector.status {
+                Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
+            }
             if let error=collector.processMetricsError {
                 Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)
+            }
+            if collector.attention == .connection {
                 Button("Reinstall collector…") {collector.reinstall()}.controlSize(.small).disabled(!collector.isSignedBuild)
             }
             HStack {
@@ -156,7 +161,9 @@ private struct EnergyCollectorControls:View {
                         .disabled(!collector.isSignedBuild)
                         .accessibilityIdentifier("energy.collector.approve")
                 } else if collector.isInstalled {
-                    if !collector.isRunning {
+                    if collector.attention == .connection {
+                        Button("Retry now") {collector.reconnectNow()}.accessibilityIdentifier("energy.collector.retry")
+                    } else if !collector.isRunning {
                         Button("Start collection") {collector.start(interval:interval)}.disabled(!collector.isSignedBuild)
                             .accessibilityIdentifier("energy.collector.start")
                     }
@@ -164,7 +171,7 @@ private struct EnergyCollectorControls:View {
                     Button("Install collector…") {collector.install()}.disabled(!collector.isSignedBuild)
                         .accessibilityIdentifier("energy.collector.install")
                 }
-                if collector.isInstalled || collector.needsApproval {
+                if collector.isInstalled || collector.needsApproval || collector.attention != nil {
                     Button("Remove collector",role:.destructive) {collector.unregister()}
                         .accessibilityIdentifier("energy.collector.remove")
                 }
